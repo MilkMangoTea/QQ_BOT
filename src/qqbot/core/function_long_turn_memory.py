@@ -1,9 +1,12 @@
+import os
 import re
 import threading
+from copy import deepcopy
 from typing import Dict, Optional
-from mem0 import Memory
+
 from src.qqbot.config import config
 from src.qqbot.utils.console import out
+
 
 class LocalDictStore:
     """Mem0 的同步适配层。"""
@@ -13,9 +16,13 @@ class LocalDictStore:
         self._init_lock = threading.Lock()
         self._enabled = config.ENABLE_LONG_TERM_MEMORY
 
+    @property
+    def enabled(self):
+        return self._enabled and (self.m is None or not self.m.vector_store.client.quota_exhausted)
+
     def _get_client(self):
         """返回已初始化的 Mem0 客户端；初始化失败时允许下次请求重试。"""
-        if not self._enabled:
+        if not self.enabled:
             return None
 
         if self.m is not None:
@@ -24,7 +31,28 @@ class LocalDictStore:
         with self._init_lock:
             if self.m is None:
                 try:
-                    self.m = Memory.from_config(config.MEM0_CONFIG)
+                    if not config.CLOUDFLARE_ACCOUNT_ID or not config.CLOUDFLARE_API_TOKEN:
+                        raise RuntimeError(
+                            "Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to enable long-term memory"
+                        )
+
+                    os.environ["MEM0_TELEMETRY"] = "false"
+                    from mem0 import Memory
+                    from mem0.utils.factory import VectorStoreFactory
+
+                    from src.qqbot.core.cloudflare_vector_store import CloudflareIndexClient
+
+                    VectorStoreFactory.provider_to_class["langchain"] = (
+                        "src.qqbot.core.cloudflare_vector_store.CloudflareVectorStore"
+                    )
+                    cloudflare_client = CloudflareIndexClient(
+                        account_id=config.CLOUDFLARE_ACCOUNT_ID,
+                        api_token=config.CLOUDFLARE_API_TOKEN,
+                        index_name=config.CLOUDFLARE_VECTORIZE_INDEX,
+                    )
+                    mem0_config = deepcopy(config.MEM0_CONFIG)
+                    mem0_config["vector_store"]["config"]["client"] = cloudflare_client
+                    self.m = Memory.from_config(mem0_config)
                     out("✅ Mem0 客户端已就绪")
                 except Exception as e:
                     out("⚠️ Mem0 初始化失败", e)
@@ -34,7 +62,7 @@ class LocalDictStore:
 
     def get(self, user_id: str, query: Optional[str] = None, limit: int = 3) -> Dict[str, str]:
         """按查询文本检索用户记忆。空查询不读取长期记忆。"""
-        if not self._enabled:
+        if not self.enabled:
             return {}
 
         user_id = str(user_id)
@@ -46,10 +74,11 @@ class LocalDictStore:
             return {}
 
         try:
-            res = memory.search(query, filters={"user_id": user_id}, limit=limit)
-        except TypeError:
-            # 兼容支持顶层 user_id 参数的 Mem0 版本。
-            res = memory.search(query, user_id=user_id, limit=limit)
+            res = memory.search(query, filters={"user_id": user_id}, top_k=limit)
+        except Exception:
+            if not memory.vector_store.client.quota_exhausted:
+                raise
+            return {}
 
         items = res.get("results", []) if isinstance(res, dict) else (res or [])
         dic: Dict[str, str] = {}
@@ -61,7 +90,7 @@ class LocalDictStore:
 
     def add_turn(self, user_id: str, user_text: str, assistant_text: str):
         """将一轮对话交给 Mem0 提取并保存记忆。"""
-        if not self._enabled:
+        if not self.enabled:
             return
 
         user_id = str(user_id)
@@ -77,7 +106,11 @@ class LocalDictStore:
             {"role": "user", "content": user_text},
             {"role": "assistant", "content": assistant_text},
         ]
-        memory.add(messages, user_id=user_id)
+        try:
+            memory.add(messages, user_id=user_id)
+        except Exception:
+            if not memory.vector_store.client.quota_exhausted:
+                raise
 
 
 # 将字典转化为序列

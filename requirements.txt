@@ -36,7 +36,6 @@ langchain-openai
 langchain-community
 langgraph
 faiss-cpu
-pymilvus
 mem0ai
 asyncio
 pillow

@@ -25,7 +25,9 @@ RAN_REP_PROBABILITY = 0
 ENABLE_NATURAL_LANGUAGE_REPLY = True
 
 # 长期记忆开关：关闭时不初始化、检索或写入 Mem0；修改后重启生效。
-ENABLE_LONG_TERM_MEMORY = False
+ENABLE_LONG_TERM_MEMORY = os.getenv("ENABLE_LONG_TERM_MEMORY", "false").strip().lower() in {
+    "1", "true", "yes", "on"
+}
 
 # 模型 API 原始请求调试日志：开启后写入服务器本地文本文件，修改后重启生效。
 ENABLE_LLM_API_DEBUG = True
@@ -236,19 +238,21 @@ MEM0_CONFIG = {
             "api_key": LLM.get("Embedding", {}).get("KEY"),
             "openai_base_url": LLM.get("Embedding", {}).get("URL"),
             "model": LLM.get("Embedding", {}).get("NAME"),
-            "embedding_dims": 3072,
+            "embedding_dims": 1536,
         },
     },
     "vector_store": {
-        "provider": "milvus",
+        "provider": "langchain",
         "config": {
             "collection_name": "qq_memory",
-            "embedding_model_dims": 3072,
-            "url": "https://in03-88fcec534ba6889.serverless.aws-eu-central-1.cloud.zilliz.com",
-            "token": os.getenv("ZILLIZ_API_KEY"),
-            "db_name": "default",
-            "metric_type": "IP",
         },
     },
     "version": "v1.0",
 }
+
+CLOUDFLARE_ACCOUNT_ID = os.getenv(
+    "CLOUDFLARE_ACCOUNT_ID",
+    "b7eec9d647cefce31e8ec530a7538e04",
+)
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
+CLOUDFLARE_VECTORIZE_INDEX = os.getenv("CLOUDFLARE_VECTORIZE_INDEX", "qq-memory")

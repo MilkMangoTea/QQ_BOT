@@ -32,7 +32,7 @@
   - 10 分钟超时自动清理
   - 保持对话连续性
 - **长期记忆**
-  - Mem0 + Milvus 向量数据库(需自行注册并配置，否则无长期记忆)
+  - Mem0 + Cloudflare Vectorize（需配置 Cloudflare API Token，可随时关闭）
   - 持久化存储用户信息(颗粒度至群聊/私聊)
   - 智能检索相关记忆
 
@@ -96,13 +96,19 @@ BOT_QQ_ID=987654321            # 机器人的 QQ 号
 PIXIV_REFRESH_TOKEN="xxx"      # Pixiv 刷新令牌（用于图片搜索）
 EMOJI_ASSET_DIR="fortune_resources/emoji"  # 本地表情目录
 
-# 长期记忆功能（可选）
-ZILLIZ_API_KEY="xxx"           # Zilliz Cloud API Key（Milvus 向量数据库）
+# 长期记忆功能（可选，Cloudflare Vectorize）
+ENABLE_LONG_TERM_MEMORY=false   # 设为 true 启用，免费额度用尽后自动关闭
+CLOUDFLARE_API_TOKEN="xxx"     # Cloudflare Account 的 Vectorize Edit Token
 ```
 
 > **提示**：
 > - 如果项目不在 `/opt/QQ_BOT` 路径，可以修改 `src/qqbot/config/config.py` 中的环境变量文件路径
 > - 或创建软链接：`ln -s /your/path/my_env /opt/QQ_BOT/my_env`
+
+启用长期记忆前，请在 Workers Free 账号下准备 1536 维、余弦相似度的
+`qq-memory` Vectorize 索引，并在写入数据前为 `user_id` 和 `record_type`
+建立字符串元数据索引。Cloudflare 返回额度耗尽时，Bot 会停用本进程的长期记忆，
+继续处理普通聊天。
 
 #### 5. 启动 NapCat
 
@@ -331,8 +337,8 @@ RAN_REP_PROBABILITY = 3
 # 会话记忆超时时间（秒）
 HISTORY_TIMEOUT = 3600  # 闲置一小时后过期
 
-# 是否启用 Mem0 长期记忆，修改后重启机器人
-ENABLE_LONG_TERM_MEMORY = False
+# 是否启用 Mem0 长期记忆，在 api_key.env 中设置 ENABLE_LONG_TERM_MEMORY
+# 免费向量/查询额度耗尽后，本进程会自动关闭长期记忆
 
 # 新会话初始化时导入的历史条数；存活期间不按条数裁剪
 MESSAGE_COUNT = 15
@@ -414,7 +420,7 @@ FORTUNE_GROUPS = []
 
 #### 长期记忆
 - **存储内容**：用户信息、偏好、历史交互
-- **向量数据库**：Milvus (Zilliz Cloud)
+- **向量数据库**：Cloudflare Vectorize（1536 维）
 - **记忆框架**：Mem0
 - **检索策略**：基于语义相似度的智能检索
 - **实现**：`function_long_turn_memory.py`
@@ -477,7 +483,7 @@ FORTUNE_GROUPS = []
 │    └─ 环境变量、LLM 配置、行为参数                    │
 └─────────────────────────────────────────────────────────┘
           ↓                      ↑
-    [NapCat]             [LLM APIs]  [Milvus]
+    [NapCat]             [LLM APIs]  [Cloudflare Vectorize]
 ```
 
 ### 消息处理流程
@@ -537,7 +543,7 @@ return "❌ 所有模型都失败了"
 ├── httpx (HTTP 客户端，支持 HTTP/2)
 ├── asyncio (异步编程)
 ├── langchain + langchain-openai (AI 判断)
-├── mem0ai + pymilvus (长期记忆)
+├── mem0ai + requests (Cloudflare Vectorize 长期记忆)
 ├── pillow (图片处理)
 └── apscheduler (定时任务)
 ```
@@ -556,7 +562,7 @@ QQ_BOT/
 │   │   ├── function_cmd.py       # 命令系统（/s 命令解析）
 │   │   ├── function_completion.py   # AI 回复判断（LangChain）
 │   │   ├── function_session_memory.py   # 短期会话记忆
-│   │   ├── function_long_turn_memory.py # 长期记忆（Mem0 + Milvus）
+│   │   ├── function_long_turn_memory.py # 长期记忆（Mem0 + Cloudflare Vectorize）
 │   │   ├── function_fortune.py   # 每日运势（定时任务、图片生成）
 │   │   └── function_image_providers.py  # 图片源管理（Pixiv 等）
 │   └── utils/
@@ -632,7 +638,7 @@ curl -i -N -H "Connection: Upgrade" \
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 # 或者逐个安装核心依赖
-pip install websockets httpx asyncio langchain openai mem0ai pymilvus pillow apscheduler
+pip install websockets httpx asyncio langchain openai mem0ai pillow apscheduler
 ```
 
 ### LLM 相关
@@ -708,16 +714,16 @@ asyncio.run(send_daily_fortune())
 ### 记忆系统
 
 #### Q: 长期记忆功能报错
-**症状**：提示 Milvus 或 Mem0 相关错误
+**症状**：提示 Cloudflare Vectorize 或 Mem0 相关错误
 
 **解决方案**：
 ```python
-# 方案 1：配置 Zilliz Cloud API Key
-# 在 api_key.env 中添加：
-ZILLIZ_API_KEY="your_zilliz_api_key"
+# 确认 api_key.env 中配置了 Cloudflare API Token
+CLOUDFLARE_API_TOKEN="your_cloudflare_api_token"
+ENABLE_LONG_TERM_MEMORY=true
 
-# 方案 2：在 src/qqbot/config/config.py 中关闭长期记忆
-ENABLE_LONG_TERM_MEMORY = False
+# Token 需要有 Account / Vectorize Edit 权限
+# 暂时关闭长期记忆时，将 ENABLE_LONG_TERM_MEMORY 设为 false
 ```
 
 #### Q: 短期记忆清空太快/太慢

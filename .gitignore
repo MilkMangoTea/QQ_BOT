@@ -6,6 +6,7 @@ requirements
 # Local debugging scripts and offline checks
 /scripts/prompt_playground.py
 /tests/*
+!/tests/test_cloudflare_vector_store.py
 /logs/
 
 # Python
@@ -47,4 +48,3 @@ __pycache__/
 !.env.example
 CLAUDE.md
 CODEX.md
-tests

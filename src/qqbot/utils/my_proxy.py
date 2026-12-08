@@ -108,7 +108,7 @@ async def _ai_completion(session_id, user_content, history_msgs):
             return _empty_completion()
 
         user_text = "".join([p.get("text", "") for p in user_content if isinstance(p, dict) and p.get("type") == "text"])
-        if config.ENABLE_LONG_TERM_MEMORY:
+        if memory_pool.enabled:
             # Mem0 是同步客户端，放入工作线程以免阻塞 WebSocket 事件循环。
             out("📚 开始查询长期记忆", "")
             try:
@@ -412,7 +412,7 @@ async def handle_message(websocket, event, user_content):
         )
         out("💾 AI 回复已加入上下文:", content[:80])
         memory_turn = completion.get("memory_turn") if isinstance(completion, dict) else None
-        if memory_turn and content:
+        if memory_pool.enabled and memory_turn and content:
             def add_long_memory():
                 try:
                     memory_pool.add_turn(assistant_text=content, **memory_turn)
