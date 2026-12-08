@@ -49,6 +49,7 @@ class LocalDictStore:
                         account_id=config.CLOUDFLARE_ACCOUNT_ID,
                         api_token=config.CLOUDFLARE_API_TOKEN,
                         index_name=config.CLOUDFLARE_VECTORIZE_INDEX,
+                        dimensions=config.MEM0_CONFIG["embedder"]["config"]["embedding_dims"],
                     )
                     mem0_config = deepcopy(config.MEM0_CONFIG)
                     mem0_config["vector_store"]["config"]["client"] = cloudflare_client
@@ -75,8 +76,8 @@ class LocalDictStore:
 
         try:
             res = memory.search(query, filters={"user_id": user_id}, top_k=limit)
-        except Exception:
-            if not memory.vector_store.client.quota_exhausted:
+        except Exception as error:
+            if not self._quota_exhausted(memory, error):
                 raise
             return {}
 
@@ -108,9 +109,24 @@ class LocalDictStore:
         ]
         try:
             memory.add(messages, user_id=user_id)
-        except Exception:
-            if not memory.vector_store.client.quota_exhausted:
+        except Exception as error:
+            if not self._quota_exhausted(memory, error):
                 raise
+
+    @staticmethod
+    def _quota_exhausted(memory, error):
+        client = memory.vector_store.client
+        if config.CLOUDFLARE_USE_WORKERS_AI:
+            while error is not None:
+                if getattr(error, "status_code", None) == 429:
+                    body = getattr(error, "body", None)
+                    if isinstance(body, dict):
+                        errors = [body, body.get("error"), *(body.get("errors") or [])]
+                        if any(isinstance(item, dict) and str(item.get("code")) == "3036" for item in errors):
+                            client.disable_for_quota()
+                            break
+                error = error.__cause__ or error.__context__
+        return client.quota_exhausted
 
 
 # 将字典转化为序列

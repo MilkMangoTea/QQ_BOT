@@ -38,9 +38,11 @@ class CloudflareIndexClient(VectorStore):
         api_token: str,
         index_name: str,
         session: Optional[requests.Session] = None,
+        dimensions: int = DIMENSIONS,
     ):
         self.session = session or requests.Session()
         self.quota_exhausted = False
+        self.dimensions = dimensions
         self.session.headers.update({"Authorization": f"Bearer {api_token}"})
         self.base_url = (
             "https://api.cloudflare.com/client/v4/accounts/"
@@ -78,8 +80,7 @@ class CloudflareIndexClient(VectorStore):
                     "usage limit exceeded", "usage limit reached", "exceeded your quota",
                 )
             ):
-                self.quota_exhausted = True
-                logger.warning("Cloudflare Vectorize 免费额度已用完，长期记忆已停用")
+                self.disable_for_quota()
                 raise FreeTierLimitReached("Cloudflare Vectorize quota exhausted")
             raise CloudflareVectorizeError(
                 f"Cloudflare Vectorize {operation} failed with HTTP "
@@ -87,6 +88,11 @@ class CloudflareIndexClient(VectorStore):
             )
 
         return data.get("result", data)
+
+    def disable_for_quota(self):
+        if not self.quota_exhausted:
+            self.quota_exhausted = True
+            logger.warning("Cloudflare 免费额度已用完，长期记忆已停用")
 
     def upsert(self, vectors: List[Dict[str, Any]]) -> None:
         for start in range(0, len(vectors), MAX_UPSERT_BATCH_SIZE):
@@ -99,8 +105,8 @@ class CloudflareIndexClient(VectorStore):
             )
 
     def query(self, vector: List[float], top_k: int, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-        if len(vector) != DIMENSIONS:
-            raise ValueError(f"Expected a {DIMENSIONS}-dimensional embedding, received {len(vector)}")
+        if len(vector) != self.dimensions:
+            raise ValueError(f"Expected a {self.dimensions}-dimensional embedding, received {len(vector)}")
         result = self._request(
             "POST",
             "query",
@@ -149,7 +155,7 @@ class CloudflareVectorStore(VectorStoreBase):
     def __init__(self, client: CloudflareIndexClient, collection_name: str = "mem0"):
         self.client = client
         self.collection_name = collection_name
-        self.embedding_model_dims = DIMENSIONS
+        self.embedding_model_dims = client.dimensions
         self.record_type = "entity" if collection_name.endswith("_entities") else "memory"
 
     def _filter(self, filters: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -176,8 +182,8 @@ class CloudflareVectorStore(VectorStoreBase):
         return payload if isinstance(payload, dict) else {}
 
     def create_col(self, name, vector_size, distance):
-        if vector_size != DIMENSIONS:
-            raise ValueError(f"Cloudflare Vectorize index requires {DIMENSIONS} dimensions")
+        if vector_size != self.embedding_model_dims:
+            raise ValueError(f"Cloudflare Vectorize index requires {self.embedding_model_dims} dimensions")
         self.collection_name = name
         self.record_type = "entity" if name.endswith("_entities") else "memory"
         return self
@@ -190,8 +196,10 @@ class CloudflareVectorStore(VectorStoreBase):
             raise ValueError("Cloudflare Vectorize requires one metadata payload per vector")
         records = []
         for vector_id, vector, payload in zip(ids, vectors, payloads):
-            if len(vector) != DIMENSIONS:
-                raise ValueError(f"Expected a {DIMENSIONS}-dimensional embedding, received {len(vector)}")
+            if len(vector) != self.embedding_model_dims:
+                raise ValueError(
+                    f"Expected a {self.embedding_model_dims}-dimensional embedding, received {len(vector)}"
+                )
             metadata = dict(payload or {})
             metadata["record_type"] = self.record_type
             records.append({"id": str(vector_id), "values": vector, "metadata": metadata})
@@ -249,7 +257,7 @@ class CloudflareVectorStore(VectorStoreBase):
             ])
 
     def col_info(self):
-        return {"name": self.collection_name, "dimensions": DIMENSIONS}
+        return {"name": self.collection_name, "dimensions": self.embedding_model_dims}
 
     def list(self, filters=None, top_k=None):
         count = top_k or 100

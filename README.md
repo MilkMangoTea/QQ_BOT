@@ -110,6 +110,10 @@ CLOUDFLARE_API_TOKEN="xxx"     # Cloudflare Account 的 Vectorize Edit Token
 建立字符串元数据索引。Cloudflare 返回额度耗尽时，Bot 会停用本进程的长期记忆，
 继续处理普通聊天。
 
+可选设置 `CLOUDFLARE_USE_WORKERS_AI=true`，让记忆提取与 embedding 使用
+Workers AI。令牌还须具备 Workers AI 调用权限，并准备同样配置了两个元数据
+索引的 `qq-memory-1024`（1024 维、余弦相似度）。Bot 的聊天模型由原配置控制。
+
 #### 5. 启动 NapCat
 
 确保 NapCat WebSocket 服务正常运行：

@@ -222,6 +222,19 @@ FORTUNE_GROUPS = [1029247118, 964241282, 791782833]
 # 兼容旧配置名；新配置请修改 ENABLE_LONG_TERM_MEMORY。
 ENABLE_MEM0 = ENABLE_LONG_TERM_MEMORY
 
+CLOUDFLARE_ACCOUNT_ID = os.getenv(
+    "CLOUDFLARE_ACCOUNT_ID",
+    "b7eec9d647cefce31e8ec530a7538e04",
+)
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
+CLOUDFLARE_USE_WORKERS_AI = os.getenv("CLOUDFLARE_USE_WORKERS_AI", "").lower() in {
+    "1", "true", "yes", "on"
+}
+CLOUDFLARE_VECTORIZE_INDEX = os.getenv(
+    "CLOUDFLARE_VECTORIZE_INDEX",
+    "qq-memory-1024" if CLOUDFLARE_USE_WORKERS_AI else "qq-memory",
+)
+
 # Mem0 配置
 MEM0_CONFIG = {
     "llm": {
@@ -250,9 +263,16 @@ MEM0_CONFIG = {
     "version": "v1.0",
 }
 
-CLOUDFLARE_ACCOUNT_ID = os.getenv(
-    "CLOUDFLARE_ACCOUNT_ID",
-    "b7eec9d647cefce31e8ec530a7538e04",
-)
-CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
-CLOUDFLARE_VECTORIZE_INDEX = os.getenv("CLOUDFLARE_VECTORIZE_INDEX", "qq-memory")
+if CLOUDFLARE_USE_WORKERS_AI:
+    workers_ai_url = f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
+    MEM0_CONFIG["llm"]["config"].update(
+        api_key=CLOUDFLARE_API_TOKEN,
+        openai_base_url=workers_ai_url,
+        model="@cf/meta/llama-3.1-8b-instruct-fast",
+    )
+    MEM0_CONFIG["embedder"]["config"].update(
+        api_key=CLOUDFLARE_API_TOKEN,
+        openai_base_url=workers_ai_url,
+        model="@cf/baai/bge-m3",
+        embedding_dims=1024,
+    )
