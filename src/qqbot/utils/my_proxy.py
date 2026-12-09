@@ -377,8 +377,9 @@ async def handle_message(websocket, event, user_content):
             actions = []
             rendered_ids = []
 
-        if not content and not rendered_ids and not actions:
-            return
+        content = content.strip() if isinstance(content, str) else ""
+        if not content:
+            content = "嗯喵"
 
         message_segments = []
         message_segments.extend(
